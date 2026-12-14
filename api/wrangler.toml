@@ -6,7 +6,7 @@ compatibility_date = "2026-12-01"
 [vars]
 # Endereços que podem chamar a API, separados por vírgula.
 # Troque SEU-USUARIO pelo seu usuário do GitHub.
-ORIGENS_PERMITIDAS = "https://leonardopinheiro.github.io,http://127.0.0.1:5500,http://localhost:5500"
+ORIGENS_PERMITIDAS = "https://jacksondogit.github.io,http://127.0.0.1:5500,http://localhost:5500"
 
 [[d1_databases]]
 binding = "DB"
