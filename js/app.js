@@ -230,6 +230,7 @@
     const cur = A.monthKey();
     const saldo = A.calc.goalSaldo(st, g);
     const mensal = A.calc.aportesDaMeta(st, g.id, cur, false);
+    const fixo = A.calc.aporteRecorrente(st, g.id, cur).reduce((a, o) => a + (Number(o.x.d.valor) || 0), 0);
     const pct = g.alvo > 0 ? Math.min(saldo / g.alvo, 1) : 0;
     const prev = light ? null : A.calc.goalForecast(st, g);
     let precisa = null;
@@ -238,12 +239,12 @@
       precisa = (g.alvo - saldo) / meses;
     }
     const atrasada = prev && g.prazo && prev.status !== 'done' && (prev.status === 'never' || prev.mes > g.prazo);
-    return { saldo, mensal, pct, prev, precisa, atrasada };
+    return { saldo, mensal, fixo, avulso: Math.max(mensal - fixo, 0), pct, prev, precisa, atrasada };
   }
 
   function forecastText(prev) {
     if (prev.status === 'done') return 'Meta atingida';
-    if (prev.status === 'never') return 'Sem aporte mensal';
+    if (prev.status === 'never') return 'Sem previsão';
     return 'Chega em ' + A.monthShort(prev.mes);
   }
 
@@ -843,10 +844,10 @@
     html += `
       <section class="stats">
         <div class="card stat"><div class="stat-l">Total guardado</div><div class="stat-v num">${money(total)}</div></div>
-        <div class="card stat"><div class="stat-l">Guardando por mês</div><div class="stat-v num">${money(mensal)}</div></div>
+        <div class="card stat"><div class="stat-l">Para guardar este mês</div><div class="stat-v num">${money(mensal)}</div></div>
       </section>
       <div class="goals">
-        ${infos.map(({ g, saldo, mensal, pct, prev, precisa, atrasada }) => `
+        ${infos.map(({ g, saldo, fixo, avulso, pct, prev, precisa, atrasada }) => `
           <button class="card goal" data-action="goal" data-goal="${g.id}">
             <div class="goal-top">
               <div class="ic" style="--c:${g.cor}">${icon(g.icone)}</div>
@@ -856,9 +857,10 @@
             <div class="goal-saldo num">${money(saldo)}</div>
             <div class="bar thick"><span style="width:${pct * 100}%;--c:${g.cor}"></span></div>
             <div class="goal-foot">
-              <span class="num">${mensal > 0 ? money(mensal) + ' por mês' : 'Nada programado'}</span>
+              <span class="num">${fixo > 0 ? money(fixo) + ' por mês' : 'Sem valor mensal'}</span>
               <span>${forecastText(prev)}</span>
             </div>
+            ${avulso > 0 ? `<div class="goal-note num">+ ${money(avulso)} avulso em ${A.monthName(A.monthKey()).toLowerCase()}</div>` : ''}
             ${atrasada && precisa ? `<div class="goal-warn">Para chegar até ${A.monthShort(g.prazo)}, guarde ${money(precisa)} por mês.</div>` : ''}
           </button>`).join('')}
       </div>
