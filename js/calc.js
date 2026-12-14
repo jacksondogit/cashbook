@@ -22,7 +22,7 @@
         key: 'r:' + r.id, source: 'r', ref: r,
         tipo: d.tipo, descricao: d.descricao, valor: Number(d.valor) || 0,
         categoriaId: d.categoriaId, metaId: d.metaId, pagamento: d.pagamento, cartaoId: d.cartaoId || null,
-        recorrente: true, ajustado: x.ajustado,
+        recorrente: true, ajustado: x.ajustado, mes: m, dia: Number(d.dia) || null,
       };
       if (r.parcelas) {
         it.parcela = (r.parcelaInicial || 1) + A.monthsBetween(r.inicio, m);
@@ -38,27 +38,110 @@
         key: 't:' + t.id, source: 't', ref: t,
         tipo: t.tipo, descricao: t.descricao, valor: Number(t.valor) || 0,
         categoriaId: t.categoriaId, metaId: t.metaId, pagamento: t.pagamento, cartaoId: t.cartaoId || null,
-        recorrente: false, feito: done.has('t:' + t.id),
+        recorrente: false, feito: done.has('t:' + t.id), mes: m, dia: Number(t.dia) || null,
       });
     }
     return out;
   }
 
-  function summary(st, m) {
-    const items = itemsForMonth(st, m);
-    let entradas = 0, gastos = 0, guardado = 0, cartao = 0, fixos = 0;
-    for (const i of items) {
-      if (i.tipo === 'entrada') entradas += i.valor;
-      else if (i.tipo === 'gasto') {
-        gastos += i.valor;
-        if (i.recorrente) fixos += i.valor;
-        if (i.pagamento === 'cartao') cartao += i.valor;
-      } else if (i.tipo === 'aporte') guardado += i.valor;
+  // ---------- Faturas do cartão ----------
+  // Cada compra no cartão sai do bolso no mês em que a fatura vence (regime de vencimento).
+  const SEM_CARTAO = { id: '_', nome: 'Cartão de crédito', fecha: 3, venc: 10, cor: '#7A6A56', semCadastro: true };
+
+  function cardOf(st, id) {
+    return st.cards.find((c) => c.id === id) || SEM_CARTAO;
+  }
+
+  // Mês de vencimento da fatura que recebe uma compra feita no mês "mes", no dia "dia".
+  // Sem o dia, supõe o meio do mês.
+  function dueMonth(card, mes, dia) {
+    const d = dia || 15;
+    const f = Math.min(card.fecha, A.daysInMonth(mes));
+    const fechaEm = d <= f ? mes : A.addMonths(mes, 1);
+    return card.venc > card.fecha ? fechaEm : A.addMonths(fechaEm, 1);
+  }
+
+  // Datas de fechamento e vencimento da fatura que vence no mês m
+  function billDates(card, m) {
+    const fm = card.venc > card.fecha ? m : A.addMonths(m, -1);
+    const dia = (k, n) => new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, Math.min(n, A.daysInMonth(k)));
+    return { fecha: dia(fm, card.fecha), venc: dia(m, card.venc) };
+  }
+
+  function faturaInfo(st, cid, m) {
+    return (st.faturas[cid] && st.faturas[cid][m]) || {};
+  }
+
+  // Todas as faturas que vencem no mês m, uma por cartão
+  function billsDue(st, m) {
+    const map = new Map();
+    const get = (card) => {
+      if (!map.has(card.id)) map.set(card.id, { card, cid: card.id, m, items: [] });
+      return map.get(card.id);
+    };
+    for (let k = -2; k <= 0; k++) {
+      const pm = A.addMonths(m, k);
+      for (const i of itemsForMonth(st, pm)) {
+        if (i.tipo !== 'gasto' || i.pagamento !== 'cartao') continue;
+        const card = cardOf(st, i.cartaoId);
+        if (dueMonth(card, pm, i.dia) === m) get(card).items.push(i);
+      }
+    }
+    for (const cid of Object.keys(st.faturas || {})) {
+      const f = st.faturas[cid][m];
+      if (f && f.valor != null && (cid === '_' || st.cards.some((c) => c.id === cid))) get(cardOf(st, cid));
     }
     const r2 = (v) => Math.round(v * 100) / 100;
+    return [...map.values()].map((b) => {
+      const f = faturaInfo(st, b.cid, m);
+      const lancado = r2(b.items.reduce((a, i) => a + i.valor, 0));
+      const informado = f.valor != null ? Number(f.valor) : null;
+      const total = informado != null ? informado : lancado;
+      return { ...b, lancado, informado, total, outros: r2(total - lancado), paga: !!f.paga, ...billDates(b.card, m) };
+    }).sort((a, b) => b.total - a.total);
+  }
+
+  // Estado da fatura: aberta, fechada, vencida ou paga
+  function billStatus(b, hoje = new Date()) {
+    if (b.paga) return 'paga';
+    if (b.card.semCadastro) return b.m < A.monthKey(hoje) ? 'vencida' : 'aberta';
+    const h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    if (h > b.venc) return 'vencida';
+    if (h > b.fecha) return 'fechada';
+    return 'aberta';
+  }
+
+  function summary(st, m) {
+    const items = itemsForMonth(st, m);
+    const bills = billsDue(st, m);
+    let entradas = 0, contas = 0, guardado = 0, fixos = 0;
+    const saidas = []; // tudo que sai do bolso no mês, para os gráficos por categoria
+    for (const i of items) {
+      if (i.tipo === 'entrada') entradas += i.valor;
+      else if (i.tipo === 'aporte') guardado += i.valor;
+      else if (i.pagamento !== 'cartao') {
+        contas += i.valor;
+        if (i.recorrente) fixos += i.valor;
+        saidas.push(i);
+      }
+    }
+    let cartao = 0;
+    for (const b of bills) {
+      cartao += b.total;
+      for (const i of b.items) { saidas.push(i); if (i.recorrente) fixos += i.valor; }
+      if (b.outros > 0) {
+        saidas.push({
+          key: 'f:' + b.cid, sintetico: true, tipo: 'gasto', categoriaId: 'cartao', valor: b.outros,
+          descricao: 'Outros lançamentos da fatura', pagamento: 'cartao', cartaoId: b.cid, mes: m,
+        });
+      }
+    }
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const gastos = contas + cartao;
+    fixos = Math.min(fixos, gastos);
     return {
-      items,
-      entradas: r2(entradas), gastos: r2(gastos), guardado: r2(guardado), cartao: r2(cartao),
+      items, bills, saidas,
+      entradas: r2(entradas), gastos: r2(gastos), contas: r2(contas), guardado: r2(guardado), cartao: r2(cartao),
       fixos: r2(fixos), avulsos: r2(gastos - fixos),
       livre: r2(entradas - gastos - guardado),
     };
@@ -66,7 +149,7 @@
 
   function byCategory(items) {
     const map = new Map();
-    for (const i of items) if (i.tipo === 'gasto') map.set(i.categoriaId, (map.get(i.categoriaId) || 0) + i.valor);
+    for (const i of items) if (i.tipo === 'gasto' && i.valor > 0) map.set(i.categoriaId, (map.get(i.categoriaId) || 0) + i.valor);
     return [...map].map(([id, total]) => ({ id, total })).sort((a, b) => b.total - a.total);
   }
 
@@ -135,5 +218,5 @@
     return { status: 'never' };
   }
 
-  A.calc = { resolve, itemsForMonth, summary, byCategory, aportesDaMeta, aporteRecorrente, goalSaldo, goalPlanejado, goalForecast };
+  A.calc = { resolve, itemsForMonth, summary, billsDue, billStatus, billDates, dueMonth, cardOf, SEM_CARTAO, byCategory, aportesDaMeta, aporteRecorrente, goalSaldo, goalPlanejado, goalForecast };
 })(window.App);

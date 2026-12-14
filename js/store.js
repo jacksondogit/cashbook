@@ -4,7 +4,7 @@
 
   const KEY = 'financeiro:v1';
 
-  // tipo: 'entrada' ou 'gasto'. Cada categoria tem ícone e cor próprios.
+  // tipo: 'entrada' ou 'gasto' (na tela aparece como "saída"). Cada categoria tem ícone e cor próprios.
   A.DEFAULT_CATEGORIES = [
     { id: 'salario', nome: 'Salário', icone: 'briefcase', cor: '#78B060', tipo: 'entrada' },
     { id: 'renda-extra', nome: 'Freelas e renda extra', icone: 'zap', cor: '#8A9A3A', tipo: 'entrada' },
@@ -12,7 +12,7 @@
 
     { id: 'cartao', nome: 'Fatura do cartão', icone: 'card', cor: '#8B78D6', tipo: 'gasto' },
     { id: 'casa', nome: 'Casa e contas', icone: 'home', cor: '#3F8CC8', tipo: 'gasto' },
-    { id: 'alimentacao', nome: 'Alimentação', icone: 'cart', cor: '#1FA08E', tipo: 'gasto' },
+    { id: 'alimentacao', nome: 'Alimentação e delivery', icone: 'cart', cor: '#1FA08E', tipo: 'gasto' },
     { id: 'transporte', nome: 'Transporte', icone: 'car', cor: '#B88A2E', tipo: 'gasto' },
     { id: 'academia', nome: 'Academia', icone: 'dumbbell', cor: '#C8743A', tipo: 'gasto' },
     { id: 'cuidados', nome: 'Cabelo e cuidados', icone: 'scissors', cor: '#C4566E', tipo: 'gasto' },
@@ -20,12 +20,16 @@
     { id: 'cursos', nome: 'Cursos e estudos', icone: 'book', cor: '#8A9A3A', tipo: 'gasto' },
     { id: 'assinaturas', nome: 'Assinaturas e apps', icone: 'cloud', cor: '#2AA0C0', tipo: 'gasto' },
     { id: 'lazer', nome: 'Lazer e viagens', icone: 'plane', cor: '#B0508E', tipo: 'gasto' },
+    { id: 'vestuario', nome: 'Roupas e calçados', icone: 'shirt', cor: '#9A7B5C', tipo: 'gasto' },
     { id: 'compras', nome: 'Compras e presentes', icone: 'bag', cor: '#B5523E', tipo: 'gasto' },
     { id: 'outros', nome: 'Outros', icone: 'dots', cor: '#7A6A56', tipo: 'gasto' },
   ];
 
   // Categorias das versões anteriores que foram unidas a outras
   const LEGACY = { mercado: 'alimentacao', streaming: 'assinaturas', celular: 'casa', viagem: 'lazer', presentes: 'compras' };
+
+  // Sem o dia do fechamento informado, supõe 7 dias antes do vencimento
+  A.fechaPadrao = (venc) => ((Number(venc) || 10) - 8 + 31) % 31 + 1;
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -38,7 +42,8 @@
       recurring: [],    // lançamentos que se repetem (fixos e parcelados)
       transactions: [], // lançamentos de um mês só
       goals: [],        // metas (reserva, viagem, compras...)
-      cards: [],        // cartões de crédito { id, nome, venc (dia), cor }
+      cards: [],        // cartões de crédito { id, nome, fecha (dia), venc (dia), cor }
+      faturas: {},      // { idDoCartão: { "2027-01": { valor (informado pelo banco), paga } } }
       checks: {},       // { "2026-12": ["r:id", "t:id"] } = marcado como pago/recebido
       removedCategories: [], // categorias padrão que o usuário apagou
     };
@@ -78,7 +83,8 @@
       recurring: Array.isArray(s.recurring) ? s.recurring.filter((r) => r && r.id && /^\d{4}-\d{2}$/.test(r.inicio)) : [],
       transactions: Array.isArray(s.transactions) ? s.transactions.filter((t) => t && t.id && /^\d{4}-\d{2}$/.test(t.mes)) : [],
       goals: Array.isArray(s.goals) ? s.goals.filter((g) => g && g.id && Number(g.alvo) > 0) : [],
-      cards: Array.isArray(s.cards) ? s.cards.filter((c) => c && c.id) : [],
+      cards: Array.isArray(s.cards) ? s.cards.filter((c) => c && c.id).map((c) => ({ ...c, fecha: Number(c.fecha) || A.fechaPadrao(c.venc) })) : [],
+      faturas: s.faturas && typeof s.faturas === 'object' ? s.faturas : {},
       checks: s.checks && typeof s.checks === 'object' ? s.checks : {},
     };
   }
@@ -137,8 +143,8 @@
     const viagem = { id: A.uid(), nome: 'Viagem de férias', icone: 'plane', cor: '#1FA08E', alvo: 3000, saldoInicial: 400, inicio: m, prazo: A.addMonths(m, 9) };
     const fone = { id: A.uid(), nome: 'Fone novo', icone: 'bag', cor: '#8B78D6', alvo: 900, saldoInicial: 150, inicio: m, prazo: null };
     s.goals = [reserva, viagem, fone];
-    const nu = { id: A.uid(), nome: 'Cartão roxo', venc: 10, cor: '#8B78D6' };
-    const az = { id: A.uid(), nome: 'Cartão azul', venc: 22, cor: '#C8743A' };
+    const nu = { id: A.uid(), nome: 'Cartão roxo', fecha: 30, venc: 6, cor: '#8B78D6' };
+    const az = { id: A.uid(), nome: 'Cartão azul', fecha: 15, venc: 22, cor: '#C8743A' };
     s.cards = [nu, az];
 
     const r = (tipo, descricao, valor, categoriaId, extra = {}) => ({
@@ -151,11 +157,12 @@
       r('gasto', 'Armazenamento na nuvem', 15, 'assinaturas', { pagamento: 'cartao', cartaoId: nu.id }),
       r('gasto', 'Curso online', 59.9, 'cursos', { pagamento: 'cartao', cartaoId: az.id }),
       r('gasto', 'Plano de celular', 45, 'casa'),
-      r('gasto', 'Uber e 99', 150, 'transporte'),
+      r('gasto', 'Uber e 99', 150, 'transporte', { pagamento: 'cartao', cartaoId: nu.id }),
       r('gasto', 'Streaming', 39.9, 'assinaturas', { pagamento: 'cartao', cartaoId: nu.id }),
       r('gasto', 'Mercado do mês', 220, 'alimentacao'),
       r('gasto', 'Corte de cabelo', 35, 'cuidados'),
-      r('gasto', 'Tênis de corrida', 79.9, 'compras', { pagamento: 'cartao', cartaoId: az.id, parcelas: 5, fim: A.addMonths(m, 4) }),
+      r('gasto', 'Jaqueta', 64.9, 'vestuario', { pagamento: 'cartao', cartaoId: nu.id, parcelas: 6, fim: A.addMonths(m, 5), dia: 3 }),
+      r('gasto', 'Tênis de corrida', 79.9, 'vestuario', { pagamento: 'cartao', cartaoId: az.id, parcelas: 5, fim: A.addMonths(m, 4) }),
       r('aporte', 'Reserva de emergência', 600, null, { metaId: reserva.id }),
       r('aporte', 'Viagem de férias', 260, null, { metaId: viagem.id }),
       r('aporte', 'Fone novo', 100, null, { metaId: fone.id }),
@@ -163,19 +170,22 @@
 
     s.transactions = [
       { id: A.uid(), mes: m, tipo: 'entrada', descricao: 'Freela de design', valor: 450, categoriaId: 'renda-extra', metaId: null, pagamento: 'conta' },
-      { id: A.uid(), mes: m, tipo: 'gasto', descricao: 'Presente de aniversário', valor: 90, categoriaId: 'compras', metaId: null, pagamento: 'cartao', cartaoId: nu.id },
+      { id: A.uid(), mes: m, tipo: 'gasto', descricao: 'Presente de aniversário', valor: 90, categoriaId: 'compras', metaId: null, pagamento: 'cartao', cartaoId: nu.id, dia: 8 },
+      { id: A.uid(), mes: m, tipo: 'gasto', descricao: 'iFood', valor: 47.8, categoriaId: 'alimentacao', metaId: null, pagamento: 'cartao', cartaoId: nu.id, dia: 12 },
       { id: A.uid(), mes: m, tipo: 'gasto', descricao: 'Lanche com amigos', valor: 64, categoriaId: 'alimentacao', metaId: null, pagamento: 'conta' },
     ];
 
     const passado = [
-      [-1, 'Jantar fora', 120, 'alimentacao'], [-1, 'Roupa', 180, 'compras'], [-2, 'Show', 150, 'lazer'],
+      [-1, 'Jantar fora', 120, 'alimentacao'], [-1, 'Roupa', 180, 'vestuario'], [-2, 'Show', 150, 'lazer'],
       [-3, 'Farmácia', 70, 'saude'], [-3, 'Presente', 85, 'compras'], [-4, 'Passeio', 210, 'lazer'], [-5, 'Lanche', 45, 'alimentacao'], [-2, 'Mercado extra', 80, 'alimentacao'], [-1, 'Uber extra', 60, 'transporte'],
     ];
     s.recurring.forEach((x) => { if (!x.parcelas) x.inicio = A.addMonths(m, -5); });
     s.goals.forEach((g) => { g.inicio = A.addMonths(m, -5); g.saldoInicial = Math.max(0, g.saldoInicial - 5 * ({ 'Reserva de emergência': 600, 'Viagem de férias': 260, 'Fone novo': 100 }[g.nome] || 0)); });
     passado.forEach(([d, descricao, valor, categoriaId]) => s.transactions.push({ id: A.uid(), mes: A.addMonths(m, d), tipo: 'gasto', descricao, valor, categoriaId, metaId: null, pagamento: 'conta' }));
 
-    s.checks[m] = ['r:' + s.recurring[1].id, 'r:' + s.recurring[2].id, 'r:' + s.recurring[0].id];
+    s.checks[m] = ['r:' + s.recurring[0].id, 'r:' + s.recurring[4].id];
+    // Valores que o banco já mostra para as próximas faturas do cartão roxo
+    s.faturas[nu.id] = { [m]: { paga: true }, [A.addMonths(m, 1)]: { valor: 612.4 }, [A.addMonths(m, 2)]: { valor: 455.1 } };
     return s;
   };
 })(window.App);
