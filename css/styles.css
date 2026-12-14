@@ -721,3 +721,12 @@ button.stat { display: block; width: 100%; text-align: left; border: 1px solid v
 .fat-d b { font-size: 17px; color: var(--text); letter-spacing: 0; font-weight: 650; }
 .section-h .link { display: inline-flex; align-items: center; gap: 4px; }
 .section-h .link .i { width: 15px; height: 15px; }
+
+/* v2.7: excluir nas listas, gráfico vazio */
+.del-btn { flex: none; width: 36px; height: 36px; margin-right: -6px; border: 0; border-radius: 50%; background: none; color: var(--faint); display: grid; place-items: center; padding: 0; }
+.del-btn .i { width: 18px; height: 18px; }
+.del-btn:active { background: var(--surface-2); color: var(--red); }
+.list.compact .item .row-btn { flex: 1; min-width: 0; }
+.bill-group > li:first-child { background: var(--surface-2); }
+.sub-note { margin: -4px 4px 10px; }
+.chart-empty { margin: 22px auto 4px; max-width: 260px; font-size: 14px; color: var(--muted); text-align: center; }

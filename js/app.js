@@ -86,6 +86,35 @@
     }
   }
 
+  // Exclui um lançamento. Se ele se repete, pergunta se é só neste mês ou daqui em diante.
+  async function deleteItem(item) {
+    const m = item.mes || ui.mes;
+    const mesNome = A.monthName(m).toLowerCase();
+    if (item.source === 'r') {
+      const r = item.ref;
+      const scope = await ask({
+        title: 'Excluir lançamento',
+        message: r.parcelas
+          ? `"${item.descricao}" é parcelado. O que deseja excluir?`
+          : `"${item.descricao}" se repete todo mês. O que deseja excluir?`,
+        options: [
+          { label: `Só em ${mesNome}`, value: 'month' },
+          { label: r.parcelas ? 'Esta parcela e as próximas' : 'Este mês e os próximos', value: 'forward', danger: true },
+        ],
+      });
+      if (!scope) return false;
+      deleteRecurring(r, scope, m);
+    } else {
+      const ok = await ask({ title: 'Excluir lançamento?', message: `${item.descricao} · ${money(item.valor)}`, options: [{ label: 'Excluir', value: true, danger: true }] });
+      if (!ok) return false;
+      S().transactions = S().transactions.filter((t) => t !== item.ref);
+    }
+    save();
+    render();
+    toast('Lançamento excluído');
+    return true;
+  }
+
   function toggleCheck(key) {
     const c = S().checks;
     const arr = c[ui.mes] || (c[ui.mes] = []);
@@ -136,7 +165,8 @@
       wrap.classList.remove('open');
       setTimeout(() => {
         wrap.remove();
-        if (!$('#sheet-root').children.length) setBackgroundInert(false);
+        // Sem painéis, libera a tela; com painéis empilhados, libera o que ficou por cima
+        setBackgroundInert($('#sheet-root').children.length > 0);
         if (prevFocus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
       }, 260);
       if (onClose) onClose();
@@ -199,7 +229,8 @@
 
   const segBtn = (v, label, cur) => `<button type="button" data-v="${v}" class="${v === cur ? 'on' : ''}">${label}</button>`;
 
-  function itemRow(i, compact) {
+  // o: { del: botão de excluir, noCheck: sem o círculo de pago, sub: texto extra }
+  function itemRow(i, compact, o = {}) {
     const v = visual(i);
     const parts = [];
     if (i.tipo === 'aporte') parts.push('Guardar na meta');
@@ -212,10 +243,11 @@
     else if (i.recorrente) parts.push('Todo mês');
     else if (compact) parts.push('Só este mês');
     if (i.ajustado) parts.push('ajustado');
+    if (o.sub) parts.push(o.sub);
     const label = i.tipo === 'entrada' ? 'Marcar como recebido' : i.tipo === 'aporte' ? 'Marcar como guardado' : 'Marcar como pago';
     return `
-      <li class="item ${i.feito ? 'done' : ''}" data-key="${i.key}">
-        <button class="check ${i.feito ? 'on' : ''}" data-action="check" aria-label="${label}" aria-pressed="${i.feito}">${icon('check')}</button>
+      <li class="item ${i.feito && !o.noCheck ? 'done' : ''}" data-key="${i.key}" data-mes="${i.mes}">
+        ${o.noCheck ? '' : `<button class="check ${i.feito ? 'on' : ''}" data-action="check" aria-label="${label}" aria-pressed="${i.feito}">${icon('check')}</button>`}
         <button class="row-btn" data-action="edit" aria-label="Editar ${esc(i.descricao)}, ${money(i.valor)}">
           ${compact ? '' : `<span class="ic" style="--c:${v.cor}">${icon(v.icone)}</span>`}
           <span class="item-main">
@@ -224,6 +256,7 @@
           </span>
           <span class="item-v num ${i.tipo === 'entrada' ? 'pos' : ''}">${i.tipo === 'entrada' ? '+ ' : ''}${money(i.valor)}</span>
         </button>
+        ${o.del ? `<button class="del-btn" data-action="del" aria-label="Excluir ${esc(i.descricao)}">${icon('trash')}</button>` : ''}
       </li>`;
   }
 
@@ -403,7 +436,7 @@
       const list = s.items.filter((i) => i.tipo === 'entrada').sort(byValue);
       return `
         <div class="sheet-total"><span>Total</span><b class="num">${money(s.entradas)}</b></div>
-        ${list.length ? `<ul class="list">${list.map((i) => itemRow(i)).join('')}</ul>` : `<p class="muted small">Nenhuma entrada em ${mesNome}.</p>`}
+        ${list.length ? `<ul class="list">${list.map((i) => itemRow(i, false, { del: true })).join('')}</ul>` : `<p class="muted small">Nenhuma entrada em ${mesNome}.</p>`}
         <div class="btn-row"><button class="btn ghost" data-action="add-entrada">${icon('plus')} Adicionar entrada</button></div>`;
     }
 
@@ -411,7 +444,7 @@
       const list = s.items.filter((i) => i.tipo === 'aporte').sort(byValue);
       return `
         <div class="sheet-total"><span>Total</span><b class="num">${money(s.guardado)}</b></div>
-        ${list.length ? `<ul class="list">${list.map((i) => itemRow(i)).join('')}</ul>` : `<p class="muted small">Nada para guardar em ${mesNome}.</p>`}
+        ${list.length ? `<ul class="list">${list.map((i) => itemRow(i, false, { del: true })).join('')}</ul>` : `<p class="muted small">Nada para guardar em ${mesNome}.</p>`}
         <div class="btn-row"><button class="btn ghost" data-action="add-aporte">${icon('plus')} Guardar em uma meta</button></div>`;
     }
 
@@ -429,15 +462,31 @@
             <span class="item-main"><span class="item-t">${esc(k.nome)}</span><span class="item-s">${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${pagos === list.length ? 'tudo pago' : `${pagos} de ${list.length} pagos`}</span></span>
             <span class="num cat-gt">${money(total)}</span>
           </button>
-          <ul class="list compact">${list.map((i) => itemRow(i, true)).join('')}</ul>
+          <ul class="list compact">${list.map((i) => itemRow(i, true, { del: true })).join('')}</ul>
         </div>`;
+    }).join('');
+
+    // Cada fatura que vence no mês, com as compras dentro dela
+    const faturas = s.bills.map((b) => `
+      <div class="cat-group">
+        <ul class="list compact bill-group">${billRow(b)}${b.items.slice().sort(byValue).map((i) => itemRow(i, false, { del: true, noCheck: true, sub: i.mes !== ui.mes ? 'compra de ' + A.monthShort(i.mes) : '' })).join('')}</ul>
+      </div>`).join('');
+
+    // Compras no cartão feitas neste mês que só serão cobradas em faturas seguintes
+    const naFatura = new Set(s.bills.flatMap((b) => b.items.map((i) => i.key + '|' + i.mes)));
+    const depois = s.items.filter((i) => i.tipo === 'gasto' && i.pagamento === 'cartao' && !naFatura.has(i.key + '|' + i.mes)).sort(byValue);
+    const depoisHtml = depois.map((i) => {
+      const card = A.calc.cardOf(S(), i.cartaoId);
+      const venc = i.naFatura ? i.mes : A.calc.dueMonth(card, i.mes, i.dia);
+      return itemRow(i, false, { del: true, noCheck: true, sub: 'fatura de ' + A.monthShort(venc) });
     }).join('');
     return `
       <div class="sheet-total"><span>Total</span><b class="num">${money(s.gastos)}</b></div>
       ${c.n ? `<div class="progress-card card"><div class="row-between"><span><b>${c.feitos} de ${c.n}</b> pagos ou guardados</span><span class="muted num nowrap">${c.falta > 0 ? 'faltam ' + money(c.falta) : 'tudo em dia'}</span></div><div class="bar"><span style="width:${(c.feitos / c.n) * 100}%;--c:var(--green)"></span></div></div>` : ''}
-      ${s.bills.length ? `<h4 class="sub-h">Faturas que vencem em ${mesNome}</h4><ul class="list">${s.bills.map(billRow).join('')}</ul>` : ''}
-      ${fora.length ? `<h4 class="sub-h">Fora do cartão</h4><div class="cat-groups">${blocos}</div>` : ''}
-      ${!s.bills.length && !fora.length ? `<p class="muted small">Nenhuma saída em ${mesNome}.</p>` : ''}
+      ${fora.length ? `<h4 class="sub-h">Pix, débito e dinheiro</h4><div class="cat-groups">${blocos}</div>` : ''}
+      ${s.bills.length ? `<h4 class="sub-h">Faturas que vencem em ${mesNome}</h4><div class="cat-groups">${faturas}</div>` : ''}
+      ${depois.length ? `<h4 class="sub-h">Compras de ${mesNome} em faturas seguintes</h4><p class="muted small sub-note">Entram nas saídas do mês em que a fatura vence.</p><ul class="list">${depoisHtml}</ul>` : ''}
+      ${!s.bills.length && !fora.length && !depois.length ? `<p class="muted small">Nenhuma saída em ${mesNome}.</p>` : ''}
       <div class="btn-row"><button class="btn ghost" data-action="add">${icon('plus')} Adicionar saída</button></div>`;
   }
 
@@ -551,7 +600,7 @@
       despesas = `
         <div class="chart-total num muted">${money(0)}</div>
         <div class="chart-sub">Nenhuma saída em ${mesNome}</div>
-        <div class="cbars ghost" aria-hidden="true">${['home', 'cart', 'car', 'dumbbell', 'scissors', 'book', 'cloud', 'dots'].map((n, i) => `<span class="cbar"><span class="cbar-v"></span><span class="cbar-col"><i style="height:${[70, 40, 35, 25, 15, 20, 10, 8][i]}%"></i></span><span class="cbar-ic">${icon(n)}</span></span>`).join('')}</div>
+        <p class="chart-empty">As categorias aparecem aqui quando você lançar a primeira saída do mês.</p>
         <button class="pill" data-action="add">${icon('plus')} Lançar saída</button>`;
     }
 
@@ -1244,7 +1293,7 @@
         </div>
       </section>
 
-      <p class="footnote">Financeiro 2.6 · ${A.sync && A.sync.ativo() ? 'dados salvos neste aparelho e na sua conta na nuvem.' : 'seus dados ficam só neste aparelho.'}</p>`;
+      <p class="footnote">Financeiro 2.7 · ${A.sync && A.sync.ativo() ? 'dados salvos neste aparelho e na sua conta na nuvem.' : 'seus dados ficam só neste aparelho.'}</p>`;
   }
 
   // ======================================================
@@ -1477,28 +1526,7 @@
         };
 
         const del = $('#f-del', el);
-        if (del) del.onclick = async () => {
-          if (isRec) {
-            const scope = await ask({
-              title: 'Excluir lançamento',
-              message: `"${item.descricao}" se repete. O que deseja excluir?`,
-              options: [
-                { label: `Só em ${mesNome}`, value: 'month' },
-                { label: 'Este mês e os próximos', value: 'forward', danger: true },
-              ],
-            });
-            if (!scope) return;
-            deleteRecurring(r, scope, m);
-          } else {
-            const ok = await ask({ title: 'Excluir lançamento?', message: item.descricao, options: [{ label: 'Excluir', value: true, danger: true }] });
-            if (!ok) return;
-            st.transactions = st.transactions.filter((t) => t !== item.ref);
-          }
-          save();
-          render();
-          close();
-          toast('Lançamento excluído');
-        };
+        if (del) del.onclick = async () => { if (await deleteItem(item)) close(); };
       },
     });
   }
@@ -1968,6 +1996,7 @@
       case 'new-card': openCardSheet(null); break;
       case 'check': toggleCheck(key); break;
       case 'edit': { const it = findItem(key, keyEl.dataset.mes); if (it) openItemSheet(it); break; }
+      case 'del': { const it = findItem(key, keyEl.dataset.mes); if (it) deleteItem(it); break; }
       case 'add': openItemSheet(null); break;
       case 'account': openAccountSheet(); break;
       case 'sync-now': A.sync.sincronizar().then(() => toast(A.sync.status === 'ok' ? 'Sincronizado' : SYNC_TXT[A.sync.status] || 'Pronto')); break;

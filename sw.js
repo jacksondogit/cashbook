@@ -1,6 +1,6 @@
 // Service worker: permite abrir o app sem internet.
 // Estratégia: tenta a rede primeiro (para você sempre ver a versão nova) e usa o cache se estiver offline.
-const CACHE = 'financeiro-v2.6';
+const CACHE = 'financeiro-v2.7';
 const ASSETS = [
   './',
   './index.html',
