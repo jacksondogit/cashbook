@@ -1,0 +1,5 @@
+# Backups com dados reais nunca devem ir para o GitHub
+*backup*.json
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,3 @@
+# Copie este arquivo para .dev.vars para testar no computador (npm run dev).
+# Em produção o código é definido com: npx wrangler secret put CODIGO_CADASTRO
+CODIGO_CADASTRO=troque-por-um-codigo-so-seu
