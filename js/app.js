@@ -1440,7 +1440,7 @@
   }
 
   function openAccountSheet(modo = 'entrar') {
-    const apiPadrao = (A.sync && A.sync.config().api) || window.FINANCEIRO_API_URL || '';
+    const apiPadrao = window.FINANCEIRO_API_URL || (A.sync && A.sync.config().api) || ''; // o config.js sempre vence
     const body = `
       <div class="seg" data-amode>${segBtn('entrar', 'Entrar', modo)}${segBtn('cadastro', 'Criar conta', modo)}</div>
       <p class="ask-msg" style="margin-top:14px" data-amsg></p>
