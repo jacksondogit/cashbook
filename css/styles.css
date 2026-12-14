@@ -597,16 +597,8 @@ select.input {
    o iOS posiciona a barra de baixo em relação ao conteúdo e ela "sobe". */
 html { background: var(--bg); min-height: 100%; }
 body { min-height: 100vh; min-height: 100lvh; }
-.view { min-height: 100vh; min-height: 100lvh; padding-top: calc(var(--safe-t) + 22px); }
-
-/* Faixa sólida atrás do relógio e da bateria: o conteúdo passa por baixo dela
-   em vez de ficar borrado pelo efeito do próprio iOS nessa área. */
-.status-shield {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 15;
-  height: calc(var(--safe-t) + 14px);
-  background: linear-gradient(var(--bg) 0, var(--bg) calc(100% - 14px), rgba(18, 13, 9, 0) 100%);
-  pointer-events: none;
-}
+/* Tela toda, com o título um pouco abaixo do relógio para fugir do desfoque do iOS */
+.view { min-height: 100vh; min-height: 100lvh; padding-top: calc(var(--safe-t) + 26px); }
 
 /* ===== v2.0: nuvem ===== */
 .sync-badge {
