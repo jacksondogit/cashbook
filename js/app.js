@@ -885,8 +885,9 @@
       rows.push({ k, ...s, acum });
     }
     const last = rows[rows.length - 1].k;
-    const maxAbs = Math.max(...rows.map((r) => Math.abs(r.livre)), 1);
+    const maxBase = Math.max(...rows.map((r) => Math.max(r.entradas, r.gastos + r.guardado)), 1);
     const step = n > 12 ? 3 : 1;
+    const comValor = n <= 6;
 
     let html = `
       <header class="topbar">
@@ -900,15 +901,29 @@
         <div class="card stat"><div class="stat-l">Guardado em metas</div><div class="stat-v num">${money(guard)}</div></div>
       </section>
       <section class="section">
-        <div class="section-h"><h3>Saldo livre por mês</h3><span>${A.monthShort(cur)} a ${A.monthShort(last)}</span></div>
+        <div class="section-h"><h3>Para onde vai a renda</h3><span>${A.monthShort(cur)} a ${A.monthShort(last)}</span></div>
         <div class="card">
-          <div class="pbars">
-            ${rows.map((r, i) => `
-              <button class="pbar ${r.livre < 0 ? 'neg' : ''}" data-action="goto" data-mes="${r.k}" aria-label="${A.monthLabel(r.k)}: ${money(r.livre)}">
-                <i style="height:${Math.max((Math.abs(r.livre) / maxAbs) * 100, 2)}%"></i>
-                <span>${i % step === 0 ? A.monthAbbr(r.k) : ''}</span>
-              </button>`).join('')}
+          <div class="legend top">
+            <span><i style="--c:var(--amber)"></i>Despesas</span>
+            <span><i style="--c:var(--blue)"></i>Guardado</span>
+            <span><i style="--c:var(--green)"></i>Livre</span>
           </div>
+          <div class="tbars proj">
+            ${rows.map((r, i) => {
+              const base = Math.max(r.entradas, r.gastos + r.guardado);
+              return `
+              <button class="tbar" data-action="goto" data-mes="${r.k}" aria-label="${A.monthLabel(r.k)}: entra ${money(r.entradas)}, despesas ${money(r.gastos)}, guardado ${money(r.guardado)}, livre ${money(r.livre)}" title="${A.monthLabel(r.k)} · livre ${money(r.livre)}">
+                ${comValor ? `<span class="cbar-v num ${r.livre < 0 ? 'neg' : ''}">${r.livre < 0 ? '-' : ''}${moneyShort(Math.abs(r.livre)).replace('R$ ', '')}</span>` : ''}
+                <span class="pcol"><span class="tstack" style="height:${(base / maxBase) * 100}%">
+                  ${r.livre > 0 ? `<i style="flex:${r.livre};--c:var(--green)"></i>` : ''}
+                  ${r.guardado > 0 ? `<i style="flex:${r.guardado};--c:var(--blue)"></i>` : ''}
+                  ${r.gastos > 0 ? `<i style="flex:${r.gastos};--c:${r.livre < 0 ? 'var(--red)' : 'var(--amber)'}"></i>` : ''}
+                </span></span>
+                <span class="tlabel ${r.k === cur ? 'cur' : ''}">${i % step === 0 ? A.monthAbbr(r.k) : ''}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          <p class="chart-foot">${comValor ? 'O número em cima é o saldo livre do mês. ' : ''}Toque num mês para abrir.</p>
         </div>
       </section>`;
 
@@ -1049,7 +1064,11 @@
       <div class="field" data-show="rep"><span>Repetição</span>
         <div class="seg" data-seg="rep">${segBtn('nao', 'Só este mês', f.rep)}${segBtn('mensal', 'Todo mês', f.rep)}${segBtn('parcelas', 'Parcelado', f.rep)}</div>
       </div>
-      <label class="field" data-show="nparc"><span>Número de parcelas (o valor acima é de cada parcela)</span><input class="input" id="f-parc" inputmode="numeric" placeholder="Ex.: 10"></label>
+      <div class="field" data-show="nparc"><span>Em quantas vezes (o valor acima é o de cada parcela)</span>
+        <div class="parc-grid" id="f-parcs">${[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `<button type="button" data-parc="${n}" aria-pressed="false">${n}x</button>`).join('')}<button type="button" data-parc="outro" aria-pressed="false">Outro</button></div>
+        <input class="input" id="f-parc" inputmode="numeric" placeholder="Quantas parcelas? (13 a 120)" hidden style="margin-top:10px">
+        <div class="hint" id="f-parc-hint" hidden></div>
+      </div>
       <label class="field" data-show="fim"><span>Termina em (opcional)</span><input class="input" type="month" id="f-fim" value="${r && r.fim && !r.parcelas ? r.fim : ''}" min="${m}"></label>
       ${isRec ? `<div class="hint">${r.parcelas ? `Parcelado em ${r.parcelas}x desde ${A.monthShort(r.inicio)}.` : `Repete todo mês desde ${A.monthShort(r.inicio)}.`} Ao salvar, você escolhe se a mudança vale só para ${mesNome} ou daqui para frente.</div>` : ''}
       <div class="btn-row">
@@ -1109,6 +1128,27 @@
 
         fillCats();
         sync();
+
+        // Parcelas: escolhe num botão e mostra o total
+        const parcHint = () => {
+          const h = $('#f-parc-hint', el);
+          const n = f.parc === 'outro' ? parseInt($('#f-parc', el).value, 10) : Number(f.parc);
+          const v = A.parseMoney($('#f-valor', el).value);
+          if (!(n >= 2) || !(v > 0)) { h.hidden = true; return; }
+          h.hidden = false;
+          h.textContent = `${n}x de ${money(v)} · total ${money(v * n)} · última parcela em ${A.monthShort(A.addMonths(m, n - 1))}`;
+        };
+        $('#f-parcs', el).addEventListener('click', (e) => {
+          const b = e.target.closest('[data-parc]'); if (!b) return;
+          f.parc = b.dataset.parc;
+          $$('[data-parc]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+          const outro = $('#f-parc', el);
+          outro.hidden = f.parc !== 'outro';
+          if (f.parc === 'outro') outro.focus();
+          parcHint();
+        });
+        $('#f-parc', el).addEventListener('input', parcHint);
+        $('#f-valor', el).addEventListener('input', parcHint);
         if (!editing) setTimeout(() => $('#f-valor', el).focus(), 300);
 
         $('#f-save', el).onclick = async () => {
@@ -1126,8 +1166,9 @@
 
           let nParc = 0;
           if (!isRec && f.rep === 'parcelas') {
-            nParc = parseInt($('#f-parc', el).value, 10);
-            if (!(nParc >= 2 && nParc <= 120)) { toast('Informe de 2 a 120 parcelas'); return; }
+            nParc = f.parc === 'outro' ? parseInt($('#f-parc', el).value, 10) : Number(f.parc);
+            if (!f.parc) { toast('Escolha em quantas vezes'); return; }
+            if (!(nParc >= 2 && nParc <= 120)) { toast('O número de parcelas vai de 2 a 120'); return; }
           }
 
           if (isRec) {
@@ -1447,9 +1488,9 @@
       <div class="seg" data-amode>${segBtn('entrar', 'Entrar', modo)}${segBtn('cadastro', 'Criar conta', modo)}</div>
       <p class="ask-msg" style="margin-top:14px" data-amsg></p>
       <label class="field" ${window.FINANCEIRO_API_URL ? 'hidden' : ''}><span>Endereço da API</span><input class="input" id="a-api" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://financeiro-api.seu-usuario.workers.dev" value="${esc(apiPadrao)}"></label>
-      <label class="field"><span>E-mail</span><input class="input" id="a-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
-      <label class="field"><span>Senha</span><input class="input" id="a-senha" type="password" autocomplete="current-password" minlength="8"></label>
-      <label class="field" data-acad><span>Código de cadastro (o que você definiu no servidor)</span><input class="input" id="a-codigo" type="password" autocomplete="off"></label>
+      <label class="field"><span>E-mail</span><input class="input" id="a-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" enterkeyhint="next"></label>
+      <label class="field"><span>Senha</span><input class="input" id="a-senha" type="password" autocomplete="current-password" minlength="8" enterkeyhint="go"></label>
+      <label class="field" data-acad><span>Código de cadastro (o que você definiu no servidor)</span><input class="input" id="a-codigo" type="password" autocomplete="off" enterkeyhint="go"></label>
       <div class="hint" id="a-erro" hidden></div>
       <div class="btn-row"><button class="btn" id="a-go">Entrar</button></div>`;
 
@@ -1463,6 +1504,7 @@
           $('[data-acad]', el).hidden = m !== 'cadastro';
           $('#a-senha', el).autocomplete = m === 'cadastro' ? 'new-password' : 'current-password';
           $('#a-go', el).textContent = m === 'cadastro' ? 'Criar conta' : 'Entrar';
+          $('#a-senha', el).enterKeyHint = m === 'cadastro' ? 'next' : 'go';
           $('[data-amsg]', el).textContent = m === 'cadastro'
             ? 'Só funciona uma vez: a primeira conta criada fica sendo a única do servidor. Use uma senha de pelo menos 8 caracteres.'
             : 'Entre com o e-mail e a senha da sua conta. Os dados deste aparelho são comparados com os da nuvem.';
@@ -1473,6 +1515,17 @@
         });
         sync();
         const erro = (msg) => { const h = $('#a-erro', el); h.hidden = !msg; h.textContent = msg || ''; };
+
+        // Enter / "próximo" no teclado: e-mail -> senha -> código (no cadastro) -> enviar
+        const ordem = () => ['#a-api', '#a-email', '#a-senha', '#a-codigo'].map((q) => $(q, el)).filter((x) => !x.closest('[hidden]'));
+        el.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+          e.preventDefault();
+          const campos = ordem();
+          const i = campos.indexOf(e.target);
+          if (i >= 0 && i < campos.length - 1) campos[i + 1].focus();
+          else $('#a-go', el).click();
+        });
 
         $('#a-go', el).onclick = async () => {
           const api = $('#a-api', el).value.trim();
@@ -1673,6 +1726,28 @@
     }, { passive: true });
   }
 
+  // Quando o teclado do iPhone abre, a área visível encolhe. Os painéis passam a ocupar
+  // só essa área, e o campo em foco rola para o meio dela.
+  function acompanharTeclado() {
+    const vv = window.visualViewport;
+    const raiz = document.documentElement;
+    if (vv) {
+      const ajustar = () => {
+        raiz.style.setProperty('--vv-top', vv.offsetTop + 'px');
+        raiz.style.setProperty('--vv-h', vv.height + 'px');
+        raiz.classList.toggle('kb-open', window.innerHeight - vv.height > 120);
+      };
+      vv.addEventListener('resize', ajustar);
+      vv.addEventListener('scroll', ajustar);
+      ajustar();
+    }
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (!t.matches || !t.matches('.sheet input, .sheet select')) return;
+      setTimeout(() => t.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
+    });
+  }
+
   function init() {
     A.store.load();
     A.ask = ask;
@@ -1682,6 +1757,7 @@
       $$('#sheet-root .sheet-wrap').length || toast('Dados atualizados da nuvem');
     };
     bind();
+    acompanharTeclado();
     render();
     if (!S().onboarded && !(A.sync && A.sync.ativo())) openOnboarding();
     A.sync.iniciar();

@@ -600,6 +600,28 @@ body { min-height: 100vh; min-height: 100lvh; }
 /* Tela toda, com o título um pouco abaixo do relógio para fugir do desfoque do iOS */
 .view { min-height: 100vh; min-height: 100lvh; padding-top: calc(var(--safe-t) + 26px); }
 
+/* Painéis acompanham a área visível quando o teclado abre */
+.sheet-wrap { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%); }
+.sheet { max-height: calc(100% - var(--safe-t) - 8px); }
+.kb-open .sheet { padding-bottom: 0; max-height: calc(100% - 8px); }
+.kb-open .sheet-b { padding-bottom: 28px; }
+
+/* Botões de parcelas */
+.parc-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.parc-grid button {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  border-radius: 99px; padding: 10px 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.parc-grid button[data-parc="outro"] { font-size: 13px; font-weight: 550; color: var(--muted); }
+.parc-grid button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* Projeção: renda de cada mês dividida em despesas, guardado e livre */
+.tbars.proj { height: 190px; gap: 8px; }
+.tbars.proj .tbar { gap: 6px; }
+.tbars.proj .cbar-v { font-size: 10.5px; color: var(--green); font-weight: 600; }
+.tbars.proj .cbar-v.neg { color: var(--red); }
+.tbars.proj .tstack { flex: none; }
+
 /* ===== v2.0: nuvem ===== */
 .sync-badge {
   position: relative; width: 36px; height: 36px; border-radius: 50%;
@@ -631,3 +653,5 @@ body { min-height: 100vh; min-height: 100lvh; }
 .money-prefix { font-family: var(--serif); font-size: 22px; color: var(--muted); }
 .money-wrap .money-input { margin-top: 0; width: auto; max-width: 75%; field-sizing: content; min-width: 4ch; text-align: left; }
 .goal-note { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.tbars.proj .pcol { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
+.tbars.proj .tstack { width: 100%; max-width: 34px; }
