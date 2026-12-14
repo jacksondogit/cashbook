@@ -45,15 +45,15 @@
   }
 
   // ---------- Faturas do cartão ----------
-  // Cada compra no cartão sai do bolso no mês em que a fatura vence (regime de vencimento).
+  // Compras no cartão são lançadas direto na fatura em que são cobradas: o mês do lançamento
+  // é o mês da fatura, e parcelas seguem nas faturas seguintes. A fatura sai do saldo nesse mês.
   const SEM_CARTAO = { id: '_', nome: 'Cartão de crédito', fecha: 3, venc: 10, cor: '#7A6A56', semCadastro: true };
 
   function cardOf(st, id) {
     return st.cards.find((c) => c.id === id) || SEM_CARTAO;
   }
 
-  // Mês de vencimento da fatura que recebe uma compra feita no mês "mes", no dia "dia".
-  // Sem o dia, supõe o meio do mês.
+  // Em qual fatura cai uma compra feita hoje (usado para achar a fatura "atual", ainda aberta)
   function dueMonth(card, mes, dia) {
     const d = dia || 15;
     const f = Math.min(card.fecha, A.daysInMonth(mes));
@@ -79,13 +79,9 @@
       if (!map.has(card.id)) map.set(card.id, { card, cid: card.id, m, items: [] });
       return map.get(card.id);
     };
-    for (let k = -2; k <= 0; k++) {
-      const pm = A.addMonths(m, k);
-      for (const i of itemsForMonth(st, pm)) {
-        if (i.tipo !== 'gasto' || i.pagamento !== 'cartao') continue;
-        const card = cardOf(st, i.cartaoId);
-        if (dueMonth(card, pm, i.dia) === m) get(card).items.push(i);
-      }
+    for (const i of itemsForMonth(st, m)) {
+      if (i.tipo !== 'gasto' || i.pagamento !== 'cartao') continue;
+      get(cardOf(st, i.cartaoId)).items.push(i);
     }
     for (const cid of Object.keys(st.faturas || {})) {
       const f = st.faturas[cid][m];
