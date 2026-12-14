@@ -771,7 +771,7 @@
         <label class="field"><span>Dia do fechamento</span><input class="input num" id="c-fecha" inputmode="numeric" maxlength="2" value="${c ? c.fecha : ''}" placeholder="Ex.: 30"></label>
         <label class="field"><span>Dia do vencimento</span><input class="input num" id="c-venc" inputmode="numeric" maxlength="2" value="${c ? c.venc : ''}" placeholder="Ex.: 6"></label>
       </div>
-      <div class="hint">Os dois aparecem no app do banco. Servem para mostrar as datas de cada fatura e se ela está aberta, fechada ou vencida.</div>
+      <div class="hint">Os dois aparecem no app do banco. Compras feitas até o fechamento entram na fatura seguinte, e ela sai do seu saldo no mês do vencimento.</div>
       <div class="field"><span>Cor</span>
         <div class="color-row">${CARD_COLORS.map((x) => `<button type="button" data-cor="${x}" class="${x === cor ? 'on' : ''}" style="--c:${x}" aria-label="Cor ${x}" aria-pressed="${x === cor}"></button>`).join('')}</div>
       </div>
@@ -989,7 +989,7 @@
         }).join('')}</ul>`
           : `<div class="card hint-card">Nenhuma compra nesta fatura. ${m >= cur ? 'Parcelas e assinaturas no cartão aparecem aqui sozinhas.' : ''}</div>`}
       </section>
-      <p class="footnote">Lance cada compra na fatura em que ela é cobrada. Parceladas seguem sozinhas para as faturas seguintes, e cada fatura entra nas saídas do mês em que vence.</p>`;
+      <p class="footnote">"Nova compra" aqui entra direto na fatura da tela. Pelo + em outras abas, você lança pela data da compra e o app calcula a fatura. Parceladas seguem para as faturas seguintes, e cada fatura entra nas saídas do mês em que vence.</p>`;
     return html;
   }
 
@@ -1244,7 +1244,7 @@
         </div>
       </section>
 
-      <p class="footnote">Financeiro 2.5 · ${A.sync && A.sync.ativo() ? 'dados salvos neste aparelho e na sua conta na nuvem.' : 'seus dados ficam só neste aparelho.'}</p>`;
+      <p class="footnote">Financeiro 2.6 · ${A.sync && A.sync.ativo() ? 'dados salvos neste aparelho e na sua conta na nuvem.' : 'seus dados ficam só neste aparelho.'}</p>`;
   }
 
   // ======================================================
@@ -1263,6 +1263,8 @@
       rep: isRec ? (r.parcelas ? 'parcelas' : 'mensal') : 'nao',
     };
     const mesNome = A.monthName(m).toLowerCase();
+    // Compra lançada direto na fatura (pela aba Fatura): não pede o dia
+    const naFatura = item ? !!item.naFatura : !!opts.naFatura;
 
     const body = `
       <div class="seg ${editing ? 'locked' : ''}" data-seg="tipo">
@@ -1281,6 +1283,7 @@
       <label class="field" data-show="card"><span>Qual cartão</span><select class="input" id="f-card">
         ${st.cards.map((c) => `<option value="${c.id}" ${(item ? item.cartaoId : opts.cartaoId) === c.id ? 'selected' : ''}>${esc(c.nome)} · fecha dia ${c.fecha}</option>`).join('')}
       </select></label>
+      <label class="field" data-show="dia"><span>Dia da compra (define em qual fatura entra)</span><input class="input num" id="f-dia" inputmode="numeric" maxlength="2" value="${item ? item.dia || '' : m === A.monthKey() ? new Date().getDate() : ''}" placeholder="Ex.: 12"></label>
       <div class="hint" data-show="fat" id="f-fat-hint"></div>
       <div class="field" data-show="rep"><span>Repetição</span>
         <div class="seg" data-seg="rep">${segBtn('nao', 'Só este mês', f.rep)}${segBtn('mensal', 'Todo mês', f.rep)}${segBtn('parcelas', 'Parcelado', f.rep)}</div>
@@ -1297,7 +1300,7 @@
         ${editing ? `<button class="btn danger" id="f-del">${icon('trash')} Excluir</button>` : ''}
       </div>`;
 
-    const title = editing ? 'Editar lançamento' : opts.pagamento === 'cartao' ? 'Nova compra · fatura ' + A.monthShort(m) : 'Novo lançamento · ' + A.monthShort(m);
+    const title = editing ? 'Editar lançamento' : naFatura ? 'Nova compra · fatura ' + A.monthShort(m) : 'Novo lançamento · ' + A.monthShort(m);
 
     openSheet({
       title, body,
@@ -1331,6 +1334,7 @@
             pag: f.tipo === 'gasto',
             card: f.tipo === 'gasto' && f.pagamento === 'cartao' && st.cards.length > 0,
             fat: f.tipo === 'gasto' && f.pagamento === 'cartao',
+            dia: f.tipo === 'gasto' && f.pagamento === 'cartao' && !naFatura,
             rep: !isRec,
             nparc: !isRec && f.rep === 'parcelas',
             fim: (isRec && !r.parcelas) || (!isRec && f.rep === 'mensal'),
@@ -1344,16 +1348,18 @@
           const h = $('#f-fat-hint', el);
           if (!h || h.closest('[hidden]') || h.hidden) return;
           const card = A.calc.cardOf(st, st.cards.length ? $('#f-card', el).value : null);
-          const ano = m.slice(0, 4) !== A.monthKey().slice(0, 4) ? ' de ' + m.slice(0, 4) : '';
-          let t = `Entra na fatura de ${A.monthName(m).toLowerCase()}${ano}${card.semCadastro ? '' : `, que vence dia ${card.venc}`}.`;
+          const fat = naFatura ? m : A.calc.dueMonth(card, m, parseInt($('#f-dia', el).value, 10) || null);
+          const ano = fat.slice(0, 4) !== A.monthKey().slice(0, 4) ? ' de ' + fat.slice(0, 4) : '';
+          let t = `Entra na fatura de ${A.monthName(fat).toLowerCase()}${ano}${card.semCadastro ? '' : `, que vence dia ${card.venc}`}.`;
           if (isRec && r.parcelas) t += ' As outras parcelas já estão nas faturas seguintes.';
           else if (f.rep === 'parcelas') {
             const n = f.parc === 'outro' ? parseInt($('#f-parc', el).value, 10) : Number(f.parc);
-            t += n >= 2 ? ` As outras ${n - 1} parcelas entram nas faturas seguintes, até ${A.monthShort(A.addMonths(m, n - 1))}.` : ' As outras parcelas entram nas faturas seguintes.';
+            t += n >= 2 ? ` As outras ${n - 1} parcelas entram nas faturas seguintes, até ${A.monthShort(A.addMonths(fat, n - 1))}.` : ' As outras parcelas entram nas faturas seguintes.';
           } else if (f.rep === 'mensal' || isRec) t += ' Repete em todas as faturas seguintes.';
           h.textContent = t;
         }
         $('#f-card', el).addEventListener('change', fatHint);
+        $('#f-dia', el).addEventListener('input', fatHint);
 
         // Aprende a categoria pela descrição: "Uber" lançado como Transporte uma vez, os próximos também
         let catTocada = editing;
@@ -1423,7 +1429,13 @@
           const descricao = $('#f-desc', el).value.trim() || (f.tipo === 'aporte' ? goalById(metaId).nome : cat(categoriaId).nome);
           const noCartao = f.tipo === 'gasto' && f.pagamento === 'cartao';
           const data = { tipo: f.tipo, descricao, valor, categoriaId, metaId, pagamento: f.tipo === 'gasto' ? f.pagamento : 'conta', cartaoId: noCartao && st.cards.length ? $('#f-card', el).value : null };
-          if (!noCartao) data.dia = null;
+          if (noCartao && naFatura) { data.naFatura = true; data.dia = null; }
+          else if (noCartao) {
+            const dia = parseInt($('#f-dia', el).value, 10);
+            if ($('#f-dia', el).value.trim() && !(dia >= 1 && dia <= 31)) { toast('O dia da compra vai de 1 a 31'); return; }
+            data.dia = dia || null;
+            data.naFatura = false;
+          } else { data.dia = null; data.naFatura = false; }
           const fim = $('#f-fim', el).value || null;
           if (fim && fim < m) { toast('O mês final precisa ser este mês ou depois'); return; }
 
@@ -1991,7 +2003,7 @@
   // Compra lançada direto na fatura que está aberta na tela
   function novaCompra() {
     const cid = ui.fatCard !== 'all' && ui.fatCard !== '_' ? ui.fatCard : null;
-    openItemSheet(null, 'gasto', null, { pagamento: 'cartao', cartaoId: cid, mes: ui.fatMes || faturaAtual() });
+    openItemSheet(null, 'gasto', null, { pagamento: 'cartao', cartaoId: cid, mes: ui.fatMes || faturaAtual(), naFatura: true });
   }
 
   function bind() {

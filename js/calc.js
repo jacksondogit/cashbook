@@ -22,7 +22,7 @@
         key: 'r:' + r.id, source: 'r', ref: r,
         tipo: d.tipo, descricao: d.descricao, valor: Number(d.valor) || 0,
         categoriaId: d.categoriaId, metaId: d.metaId, pagamento: d.pagamento, cartaoId: d.cartaoId || null,
-        recorrente: true, ajustado: x.ajustado, mes: m, dia: Number(d.dia) || null,
+        recorrente: true, ajustado: x.ajustado, mes: m, dia: Number(d.dia) || null, naFatura: !!d.naFatura,
       };
       if (r.parcelas) {
         it.parcela = (r.parcelaInicial || 1) + A.monthsBetween(r.inicio, m);
@@ -38,22 +38,24 @@
         key: 't:' + t.id, source: 't', ref: t,
         tipo: t.tipo, descricao: t.descricao, valor: Number(t.valor) || 0,
         categoriaId: t.categoriaId, metaId: t.metaId, pagamento: t.pagamento, cartaoId: t.cartaoId || null,
-        recorrente: false, feito: done.has('t:' + t.id), mes: m, dia: Number(t.dia) || null,
+        recorrente: false, feito: done.has('t:' + t.id), mes: m, dia: Number(t.dia) || null, naFatura: !!t.naFatura,
       });
     }
     return out;
   }
 
   // ---------- Faturas do cartão ----------
-  // Compras no cartão são lançadas direto na fatura em que são cobradas: o mês do lançamento
-  // é o mês da fatura, e parcelas seguem nas faturas seguintes. A fatura sai do saldo nesse mês.
+  // Compra no cartão lançada pela data: o app calcula em qual fatura ela cai (pelo fechamento).
+  // Compra lançada pela aba Fatura (naFatura): o mês do lançamento já é o mês da fatura.
+  // Parcelas seguem nas faturas seguintes. Cada fatura sai do saldo no mês em que vence.
   const SEM_CARTAO = { id: '_', nome: 'Cartão de crédito', fecha: 3, venc: 10, cor: '#7A6A56', semCadastro: true };
 
   function cardOf(st, id) {
     return st.cards.find((c) => c.id === id) || SEM_CARTAO;
   }
 
-  // Em qual fatura cai uma compra feita hoje (usado para achar a fatura "atual", ainda aberta)
+  // Mês de vencimento da fatura que recebe uma compra feita no mês "mes", no dia "dia".
+  // Sem o dia, supõe o meio do mês.
   function dueMonth(card, mes, dia) {
     const d = dia || 15;
     const f = Math.min(card.fecha, A.daysInMonth(mes));
@@ -79,9 +81,14 @@
       if (!map.has(card.id)) map.set(card.id, { card, cid: card.id, m, items: [] });
       return map.get(card.id);
     };
-    for (const i of itemsForMonth(st, m)) {
-      if (i.tipo !== 'gasto' || i.pagamento !== 'cartao') continue;
-      get(cardOf(st, i.cartaoId)).items.push(i);
+    for (let k = -2; k <= 0; k++) {
+      const pm = A.addMonths(m, k);
+      for (const i of itemsForMonth(st, pm)) {
+        if (i.tipo !== 'gasto' || i.pagamento !== 'cartao') continue;
+        const card = cardOf(st, i.cartaoId);
+        const venc = i.naFatura ? pm : dueMonth(card, pm, i.dia);
+        if (venc === m) get(card).items.push(i);
+      }
     }
     for (const cid of Object.keys(st.faturas || {})) {
       const f = st.faturas[cid][m];
